@@ -1,0 +1,196 @@
+# Render Blueprint: deploys the whole system on Render's free plan.
+# Render dashboard -> New -> Blueprint -> pick this repository.
+#
+# Free web services can't receive private-network traffic, so every service
+# registers with Eureka under its PUBLIC hostname (RENDER_EXTERNAL_HOSTNAME,
+# set by Render) on HTTPS port 443. The gateway and Feign still resolve
+# services by name through Eureka (lb://user-service etc.), exactly as locally.
+#
+# Service names below become <name>.onrender.com. If Render had to add a
+# suffix to a name because it was taken, update EUREKA_URL / EUREKA_BASE_URL /
+# API_URL / WAKE_URLS to the real URLs (see DEPLOY_RENDER.md).
+
+envVarGroups:
+  - name: bytevault-shared
+    envVars:
+      # Login-JWT secret: must be identical in gateway, user, product and order.
+      - key: JWT_SECRET
+        generateValue: true
+      # Download-link secret: only product-service uses it (both instances).
+      - key: DOWNLOAD_JWT_SECRET
+        generateValue: true
+      - key: EUREKA_URL
+        value: https://bytevault-vk-eureka.onrender.com/eureka/
+      # Register as https://<public host>:443 instead of http://<host>:<port>
+      - key: EUREKA_INSTANCE_NON_SECURE_PORT_ENABLED
+        value: "false"
+      - key: EUREKA_INSTANCE_SECURE_PORT_ENABLED
+        value: "true"
+      - key: EUREKA_INSTANCE_SECURE_PORT
+        value: "443"
+      # Spring resolves ${...} inside environment values, so these point
+      # Eureka's dashboard links at each instance's public URL.
+      - key: EUREKA_INSTANCE_STATUS_PAGE_URL
+        value: https://${RENDER_EXTERNAL_HOSTNAME}/actuator/info
+      - key: EUREKA_INSTANCE_HEALTH_CHECK_URL
+        value: https://${RENDER_EXTERNAL_HOSTNAME}/actuator/health
+      # Small connection pools: 4 services share one free Postgres instance.
+      - key: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+        value: "3"
+
+databases:
+  - name: bytevault-vk-db
+    plan: free
+    region: singapore
+    databaseName: bytevault
+    user: bytevault
+    ipAllowList: []   # reachable only from Render services, not the internet
+
+services:
+  # ---------------- service registry ----------------
+  - type: web
+    name: bytevault-vk-eureka
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./eureka-server/Dockerfile
+    dockerContext: .
+    healthCheckPath: /
+    envVars:
+      - key: PORT
+        value: "8761"
+
+  # ---------------- API gateway ----------------
+  - type: web
+    name: bytevault-vk-gateway
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./api-gateway/Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    envVars:
+      - fromGroup: bytevault-shared
+      - key: EUREKA_BASE_URL
+        value: https://bytevault-vk-eureka.onrender.com
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://bytevault-vk-frontend*.onrender.com,http://localhost:*
+
+  # ---------------- user-service ----------------
+  - type: web
+    name: bytevault-vk-users
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./user-service/Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    envVars:
+      - fromGroup: bytevault-shared
+      - key: DB_SCHEMA
+        value: user_service
+      - key: SEED_DEMO_DATA
+        value: "true"
+      - key: DB_HOST
+        fromDatabase: { name: bytevault-vk-db, property: host }
+      - key: DB_PORT
+        fromDatabase: { name: bytevault-vk-db, property: port }
+      - key: DB_NAME
+        fromDatabase: { name: bytevault-vk-db, property: database }
+      - key: DB_USER
+        fromDatabase: { name: bytevault-vk-db, property: user }
+      - key: DB_PASSWORD
+        fromDatabase: { name: bytevault-vk-db, property: password }
+
+  # ---------------- product-service (2 instances) ----------------
+  - type: web
+    name: bytevault-vk-products
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./product-service/Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    envVars:
+      - fromGroup: bytevault-shared
+      - key: INSTANCE_LABEL
+        value: instance-1
+      - key: DB_SCHEMA
+        value: product_service
+      # Only this instance seeds the catalog, so the two don't race.
+      - key: SEED_DEMO_DATA
+        value: "true"
+      - key: DB_HOST
+        fromDatabase: { name: bytevault-vk-db, property: host }
+      - key: DB_PORT
+        fromDatabase: { name: bytevault-vk-db, property: port }
+      - key: DB_NAME
+        fromDatabase: { name: bytevault-vk-db, property: database }
+      - key: DB_USER
+        fromDatabase: { name: bytevault-vk-db, property: user }
+      - key: DB_PASSWORD
+        fromDatabase: { name: bytevault-vk-db, property: password }
+
+  - type: web
+    name: bytevault-vk-products-2
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./product-service/Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    envVars:
+      - fromGroup: bytevault-shared
+      - key: INSTANCE_LABEL
+        value: instance-2
+      - key: DB_SCHEMA
+        value: product_service
+      - key: DB_HOST
+        fromDatabase: { name: bytevault-vk-db, property: host }
+      - key: DB_PORT
+        fromDatabase: { name: bytevault-vk-db, property: port }
+      - key: DB_NAME
+        fromDatabase: { name: bytevault-vk-db, property: database }
+      - key: DB_USER
+        fromDatabase: { name: bytevault-vk-db, property: user }
+      - key: DB_PASSWORD
+        fromDatabase: { name: bytevault-vk-db, property: password }
+
+  # ---------------- order-service ----------------
+  - type: web
+    name: bytevault-vk-orders
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./order-service/Dockerfile
+    dockerContext: .
+    healthCheckPath: /actuator/health
+    envVars:
+      - fromGroup: bytevault-shared
+      - key: DB_SCHEMA
+        value: order_service
+      - key: DB_HOST
+        fromDatabase: { name: bytevault-vk-db, property: host }
+      - key: DB_PORT
+        fromDatabase: { name: bytevault-vk-db, property: port }
+      - key: DB_NAME
+        fromDatabase: { name: bytevault-vk-db, property: database }
+      - key: DB_USER
+        fromDatabase: { name: bytevault-vk-db, property: user }
+      - key: DB_PASSWORD
+        fromDatabase: { name: bytevault-vk-db, property: password }
+
+  # ---------------- frontend (static site) ----------------
+  - type: web
+    name: bytevault-vk-frontend
+    runtime: static
+    buildCommand: scripts/render-frontend-build.sh
+    staticPublishPath: ./api-gateway/src/main/resources/static
+    envVars:
+      - key: API_URL
+        value: https://bytevault-vk-gateway.onrender.com
+      - key: EUREKA_URL
+        value: https://bytevault-vk-eureka.onrender.com
+      # Hit on page load so sleeping free services wake up and re-register.
+      - key: WAKE_URLS
+        value: https://bytevault-vk-eureka.onrender.com/,https://bytevault-vk-gateway.onrender.com/actuator/health,https://bytevault-vk-users.onrender.com/actuator/health,https://bytevault-vk-products.onrender.com/actuator/health,https://bytevault-vk-products-2.onrender.com/actuator/health,https://bytevault-vk-orders.onrender.com/actuator/health

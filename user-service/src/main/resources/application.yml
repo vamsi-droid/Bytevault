@@ -9,9 +9,9 @@ spring:
   application:
     name: user-service
   datasource:
-    url: jdbc:postgresql://localhost:5434/bytevault_users
-    username: postgres
-    password: postgres
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5434}/${DB_NAME:bytevault_users}?currentSchema=${DB_SCHEMA:public}
+    username: ${DB_USER:postgres}
+    password: ${DB_PASSWORD:postgres}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
@@ -20,12 +20,16 @@ spring:
     properties:
       hibernate:
         format_sql: true
+        # Each service keeps its tables in its own schema (on Render they share one
+        # Postgres instance; locally each has its own database and uses "public").
+        default_schema: ${DB_SCHEMA:public}
+        hbm2ddl.create_namespaces: true
     open-in-view: false
 
 eureka:
   client:
     service-url:
-      defaultZone: http://localhost:8761/eureka/
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
     # Pick up a newly started instance within seconds (default is 30s)
     registry-fetch-interval-seconds: 5
   instance:
@@ -33,16 +37,16 @@ eureka:
     # runs on one machine, and a Wi-Fi IP change would otherwise leave Eureka
     # (and the gateway's load balancer) pointing at a dead address.
     prefer-ip-address: false
-    hostname: localhost
+    hostname: ${RENDER_EXTERNAL_HOSTNAME:localhost}
     # Unique per instance so two copies on one machine don't overwrite each other
-    instance-id: ${spring.application.name}:${server.port}
+    instance-id: ${spring.application.name}:${INSTANCE_LABEL:${server.port}}
     lease-renewal-interval-in-seconds: 5
 
 # Shared across every ByteVault service so each one can verify the login JWT
 # independently (not just the gateway). See the top-level README for why this
 # has to stay byte-for-byte identical everywhere.
 jwt:
-  secret: bytevault-marketplace-super-secret-jwt-signing-key-2024-college-project-demo-only
+  secret: ${JWT_SECRET:bytevault-marketplace-super-secret-jwt-signing-key-2024-college-project-demo-only}
   expiration-ms: 3600000
 
 # Default ADMIN account created on first startup (see AdminSeeder).

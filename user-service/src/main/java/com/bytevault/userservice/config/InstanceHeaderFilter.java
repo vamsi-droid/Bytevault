@@ -30,7 +30,7 @@ public class InstanceHeaderFilter extends OncePerRequestFilter {
     private final String instanceId;
 
     public InstanceHeaderFilter(@Value("${spring.application.name}") String applicationName,
-                                @Value("${server.port}") String port) {
+                                @Value("${INSTANCE_LABEL:${server.port}}") String port) {
         this.instanceId = applicationName + ":" + port;
     }
 

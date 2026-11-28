@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+ <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -196,7 +196,7 @@
     <section id="tab-overview" class="stack">
       <div>
         <h1>System overview</h1>
-        <p class="lede">Every request from this page goes through the API gateway on <code>:8080</code>, which finds each service through Eureka.</p>
+        <div class="notice" id="wake-notice" hidden style="margin-top:12px">This demo runs on free hosting, so services that have been idle go to sleep. The first requests can take up to a couple of minutes while they wake up and register with Eureka. Retry after that.</div>
       </div>
 
       <div class="card">
@@ -407,8 +407,14 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="config.js"></script>
 <script>
 (() => {
+  // Set by config.js: empty locally (the gateway serves this page), the
+  // gateway's public URL when the page is hosted as a separate static site.
+  const CFG = window.BYTEVAULT_CONFIG || {};
+  const API_BASE = (CFG.apiBase || "").replace(/\/$/, "");
+  const EUREKA_URL = CFG.eurekaUrl || "http://localhost:8761";
   const $ = (sel) => document.querySelector(sel);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const money = (n) => "₹" + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -467,12 +473,12 @@
     const t0 = performance.now();
     let res, data = null, text = "";
     try {
-      res = await fetch(path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+      res = await fetch(API_BASE + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
       text = await res.text();
       try { data = text ? JSON.parse(text) : null; } catch { data = null; }
     } catch (err) {
       logCall({ method, shortPath: shorten(path), service: serviceFor(path), status: 0, ms: Math.round(performance.now() - t0), time: new Date().toLocaleTimeString(), auth: !!sendAuth, quiet: opts.quiet });
-      throw { status: 0, message: "Could not reach the gateway on :8080. Is it running?" };
+      throw { status: 0, message: API_BASE ? "Could not reach the API gateway. If it was idle it may still be waking up: try again in a minute." : "Could not reach the gateway on :8080. Is it running?" };
     }
     // The gateway rejects bad/missing JWTs itself with an empty-body 401.
     const gatewayReject = res.status === 401 && !text;
@@ -738,7 +744,7 @@
       const n = r.instances.filter((x) => x === "UP").length;
       reg = n ? `<span class="pill accent">${n} instance${n > 1 ? "s" : ""} in Eureka</span>` : `<span class="pill warn">not in Eureka</span>`;
     }
-    const link = s.name === "eureka-server" ? `<a class="small" href="http://localhost:8761" target="_blank" rel="noopener">Open dashboard ↗</a>` : "";
+    const link = s.name === "eureka-server" ? `<a class="small" href="${esc(EUREKA_URL)}" target="_blank" rel="noopener">Open dashboard ↗</a>` : "";
     return `<div class="card svc">
       <div class="spread"><span class="name">${esc(s.name)}</span>${state}</div>
       <div class="muted small">port ${s.port}</div>
@@ -1012,6 +1018,12 @@ signature valid         (checked server-side)</pre></div>
   $("#all-orders-refresh").onclick = loadAdminOrders;
 
   // ---------------- boot ----------------
+  // On free hosting, idle services sleep and drop out of Eureka. Hitting each
+  // one's public URL wakes it; on startup it registers with Eureka again.
+  if (Array.isArray(CFG.wakeUrls) && CFG.wakeUrls.length) {
+    $("#wake-notice").hidden = false;
+    CFG.wakeUrls.forEach((u) => fetch(u, { mode: "no-cors" }).catch(() => {}));
+  }
   $("#log-clear").onclick = () => { logEntries.length = 0; renderLog(); };
   window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
   renderSession();

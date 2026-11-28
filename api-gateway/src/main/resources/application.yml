@@ -1,5 +1,5 @@
 server:
-  port: 8080
+  port: ${PORT:8080}
 
 spring:
   application:
@@ -57,27 +57,33 @@ spring:
             - RewritePath=/status/order-service/(?<endpoint>.*), /actuator/${endpoint}
         # Eureka's registry listing, so the page can show registered instances.
         - id: eureka-registry
-          uri: http://localhost:8761
+          uri: ${EUREKA_BASE_URL:http://localhost:8761}
           predicates:
             - Path=/eureka/apps
 
 eureka:
   client:
     service-url:
-      defaultZone: http://localhost:8761/eureka/
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
     registry-fetch-interval-seconds: 5
   instance:
     # Register as localhost rather than the machine's network IP: everything
     # runs on one machine, and a Wi-Fi IP change would otherwise leave Eureka
     # (and the gateway's load balancer) pointing at a dead address.
     prefer-ip-address: false
-    hostname: localhost
-    instance-id: ${spring.application.name}:${server.port}
+    hostname: ${RENDER_EXTERNAL_HOSTNAME:localhost}
+    instance-id: ${spring.application.name}:${INSTANCE_LABEL:${server.port}}
 
 # Must be byte-for-byte identical to user-service / product-service / order-service
 # so the gateway can reject a bad login JWT before it ever reaches a service.
 jwt:
-  secret: bytevault-marketplace-super-secret-jwt-signing-key-2024-college-project-demo-only
+  secret: ${JWT_SECRET:bytevault-marketplace-super-secret-jwt-signing-key-2024-college-project-demo-only}
+
+# Origins allowed to call the gateway from a browser (the separately hosted
+# frontend). Comma-separated Spring origin patterns.
+bytevault:
+  cors:
+    allowed-origin-patterns: ${CORS_ALLOWED_ORIGINS:http://localhost:*,http://127.0.0.1:*}
 
 # Exposes /actuator/info (the page Eureka's dashboard links to) and /actuator/health.
 management:
